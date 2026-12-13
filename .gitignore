@@ -4,3 +4,5 @@ artifacts/
 data/raw/
 .env
 /doc/*.pdf
+results/*/*/traces/
+results/*/*/retrieval.jsonl

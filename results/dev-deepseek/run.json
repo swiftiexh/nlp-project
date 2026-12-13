@@ -1,0 +1,90 @@
+{
+  "split": "dev",
+  "configurations": {
+    "7cdb1b991be94318050f635dd8fb0f99351a63bb90986884a8a72a9c988fc9ae": {
+      "started_at": "2026-12-13T12:25:33.355205+00:00",
+      "settings": {
+        "split": "dev",
+        "samples_sha256": "5423410183b0e0a045b18206f1b0656eb5a5a2141a99fc0e02f0a2f8a01aaa74",
+        "source_sha256": "4ffadad60b18cd7ede864155f3e8a366fe4deec2189b3d0a25691b7df4b839e8",
+        "dataset_commit": null,
+        "embedding_revision": null,
+        "seed": 42,
+        "dataset": {
+          "require_text_layer": true,
+          "dev": {
+            "max_docs": 3,
+            "max_questions": 10
+          },
+          "midterm": {
+            "max_docs": 30,
+            "max_questions": 100
+          }
+        },
+        "embedding": {
+          "model": "BAAI/bge-small-en-v1.5",
+          "batch_size": 32,
+          "normalize": true,
+          "query_prefix": "Represent this sentence for searching relevant passages: "
+        },
+        "parser": {
+          "do_ocr": false,
+          "do_table_structure": true
+        },
+        "chunking": {
+          "max_tokens": 320,
+          "overlap_tokens": 32,
+          "hybrid_merge_peers": true
+        },
+        "retrieval": {
+          "top_k": 5,
+          "metric": "cosine",
+          "context_budget_bge": 2048
+        },
+        "llm": {
+          "model": "deepseek-chat",
+          "base_url": "https://api.deepseek.com/v1",
+          "temperature": 0,
+          "max_tokens": 256,
+          "enable_thinking": null,
+          "timeout_seconds": 60,
+          "retries": 2
+        },
+        "prompt_sha256": "e085e2e8eec7ecb260b70a8bf545fb8375f1ad935e5010c2db802953621c3b85",
+        "scorer_commit": "d73f0dc0be7e0a2ff6a403d5fe65fcd96461f384",
+        "versions": {
+          "code_commit": "70e0571199a2ffc3509323706e28db944e83545e",
+          "python": "3.11.15",
+          "numpy": "2.4.6",
+          "docling": "2.158.0",
+          "docling-core": "2.110.0",
+          "transformers": "5.27.1",
+          "torch": "2.15.0",
+          "openai": null,
+          "pypdfium2": "5.15.2",
+          "pyyaml": "6.0.4"
+        }
+      },
+      "chunk_stats": {
+        "E1": {
+          "chunk_count": 595,
+          "avg_chunk_tokens_bge": 319.21680672268906,
+          "chunk_p50_bge": 320.0,
+          "chunk_p95_bge": 320.0
+        },
+        "E2": {
+          "chunk_count": 1627,
+          "avg_chunk_tokens_bge": 217.3318992009834,
+          "chunk_p50_bge": 271.0,
+          "chunk_p95_bge": 320.0
+        },
+        "E3": {
+          "chunk_count": 1127,
+          "avg_chunk_tokens_bge": 160.9343389529725,
+          "chunk_p50_bge": 167.0,
+          "chunk_p95_bge": 311.0
+        }
+      }
+    }
+  }
+}
