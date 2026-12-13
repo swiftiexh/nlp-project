@@ -28,10 +28,10 @@ retrieval:
   metric: cosine
   context_budget_bge: 2048
 llm:
-  model: qwen-flash
-  base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+  model: deepseek-chat
+  base_url: https://api.deepseek.com/v1
   temperature: 0
-  enable_thinking: false
+  enable_thinking: null
   max_tokens: 256
   timeout_seconds: 60
   retries: 2

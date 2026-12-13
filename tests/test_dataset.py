@@ -71,8 +71,9 @@ class DatasetTests(unittest.TestCase):
                                               "hybrid_merge_peers": True})
         self.assertEqual(config["retrieval"], {"top_k": 5, "metric": "cosine",
                                                "context_budget_bge": 2048})
-        self.assertEqual(config["llm"]["model"], "qwen-flash")
-        self.assertIs(config["llm"]["enable_thinking"], False)
+        self.assertEqual(config["llm"]["model"], "deepseek-chat")
+        self.assertEqual(config["llm"]["base_url"], "https://api.deepseek.com/v1")
+        self.assertIsNone(config["llm"]["enable_thinking"])
         self.assertNotIn("api_key", CONFIG.read_text(encoding="utf-8").lower())
         self.assertEqual(config["experiments"], ["E1", "E2", "E3"])
         bad = self.root / "bad.yaml"

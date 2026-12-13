@@ -14,8 +14,9 @@ from urllib.error import HTTPError
 
 import yaml
 
-from src import generation, indexing, pipeline, qa_eval
+from src import dataset, generation, indexing, pipeline, qa_eval
 from src.artifacts import EXPERIMENTS, document_key, read_jsonl
+from src.dataset import ROOT
 
 
 def count_tokens(text):
@@ -164,6 +165,20 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(req.full_url, "https://test/v1/chat/completions")
         self.assertEqual(req.get_header("Authorization"), "Bearer dummy")
         self.assertIs(json.loads(req.data)["enable_thinking"], False)
+
+        cfg = dataset.load_config(ROOT / "configs/midterm.yaml")
+        ds_response = io.BytesIO(json.dumps(reply()).encode("utf-8"))
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "ds-key"}, clear=True), \
+                patch.dict("sys.modules", {"openai": None}), \
+                patch("src.generation.request.urlopen", return_value=ds_response) as send:
+            result = generation.generate_answer("?", {"context_text": "x"}, cfg)
+        self.assertEqual(result["prediction"], "42")
+        ds_req = send.call_args.args[0]
+        self.assertEqual(ds_req.full_url, "https://api.deepseek.com/v1/chat/completions")
+        self.assertEqual(ds_req.get_header("Authorization"), "Bearer ds-key")
+        ds_body = json.loads(ds_req.data)
+        self.assertEqual(ds_body["model"], "deepseek-chat")
+        self.assertNotIn("enable_thinking", ds_body)
 
     def test_initialization_failure_is_recorded_without_secrets(self):
         with patch.dict(os.environ, {"DASHSCOPE_API_KEY": "hidden-key"}), \
