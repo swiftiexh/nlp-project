@@ -9,7 +9,7 @@ dataset:
     max_docs: 3
     max_questions: 10
   midterm:
-    max_docs: 15
+    max_docs: 30
     max_questions: 100
 parser:
   do_ocr: false

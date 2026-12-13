@@ -29,13 +29,23 @@ done
 
 ## 准备中期数据集
 
-从 [MMLongBench-Doc 官方仓库](https://github.com/mayubo2333/MMLongBench-Doc) 的同一提交取得 `data/samples.json` 和 `data/documents/`（使用 Git LFS 时先拉取 PDF 实体），放到 `data/raw/` 下。也可以用 `--raw-dir` 直接指定含这两项的目录。在项目根目录运行以下命令即可生成数据集。
+从 [MMLongBench-Doc 官方仓库](https://github.com/mayubo2333/MMLongBench-Doc)（或 [Hugging Face 数据集](https://huggingface.co/datasets/yubo2333/MMLongBench-Doc)，全量约 662 MB、135 份 PDF）获取 `data/samples.json` 和 `data/documents/`，放到本地 `data/raw/` 下：
+
+```bash
+mkdir -p data/raw
+git clone --depth 1 https://github.com/mayubo2333/MMLongBench-Doc.git data/raw/_repo
+mv data/raw/_repo/data/samples.json data/raw/samples.json
+mv data/raw/_repo/data/documents data/raw/documents
+rm -rf data/raw/_repo
+```
+
+> **注意**：`data/raw/` 已加入 `.gitignore`，**请勿将原始 PDF 提交到本仓库**。若发现 PDF 文件只有百余字节且首行包含 `git-lfs`，说明只拉到了 LFS 指针，需在原仓库目录先执行 `git lfs pull`。仓库中已提交冻结的 `data/processed/`（仅含问题列表与元信息，不含 PDF）；如需重新抽样，可在项目根目录运行以下命令（或用 `--raw-dir` 指定本地目录）：
 
 ```bash
 .venv/bin/python -m src.dataset --config configs/midterm.yaml
 ```
 
-默认用种子 42 按文档划分。dev 上限为 3 份文档、10 题，midterm 上限为 15 份文档、100 题。可在 YAML 的 `dataset` 下调整，或传入 `--seed`、`--dev-docs`、`--dev-questions`、`--midterm-docs`、`--midterm-questions`。仅保留有答案且证据全部来自文本或表格的题目。合格数据不足时按实际数量输出。
+默认用种子 42 按文档划分。dev 上限为 3 份文档、10 题，midterm 上限为 30 份文档、100 题。可在 YAML 的 `dataset` 下调整，或传入 `--seed`、`--dev-docs`、`--dev-questions`、`--midterm-docs`、`--midterm-questions`。仅保留有答案且证据全部来自文本或表格的题目。合格数据不足时按实际数量输出。
 
 默认写入 `data/processed/`，可用 `--processed-dir` 覆盖。相对路径以仓库根目录为准。
 
@@ -63,7 +73,7 @@ python -m src.pipeline index --split dev --experiment all
 
 ### 单题与批量问答
 
-运行前参照 `.env.example` 在当前 shell 中设置 `DASHSCOPE_API_KEY`，按需设置 `LLM_BASE_URL`、`LLM_MODEL`。程序逐项回退到 `OPENAI_API_KEY`、`OPENAI_BASE_URL`、`OPENAI_MODEL`，模型和端点再取 YAML 的 `llm` 配置。请核对密钥与端点相匹配，避免在 YAML 或仓库中保存密钥。程序读取已导出的环境变量，不自动加载 `.env`。默认请求百炼 `qwen-flash`，温度为 0，最多输出 256 Tokens。`enable_thinking: false` 关闭思考，服务不支持该参数时可设为 `null` 以省略它。
+运行前参照 `.env.example` 创建 `.env` 并填写 `OPENAI_API_KEY`（`configs/midterm.yaml` 默认配置为 DeepSeek `deepseek-chat`，端点 `https://api.deepseek.com/v1`，`enable_thinking: null`）。程序读取已导出的环境变量，不自动加载 `.env`，运行前请在终端执行 `set -a && source .env && set +a`。如改用百炼等其他服务，可按需设置 `DASHSCOPE_API_KEY`、`LLM_BASE_URL`、`LLM_MODEL`（程序依次回退到 `OPENAI_*` 与 YAML 的 `llm` 配置）。请核对密钥与端点相匹配，避免在 YAML 或仓库中保存密钥。默认温度为 0，最多输出 256 Tokens；`enable_thinking` 为 `null` 时不在请求中附带该字段。
 
 ```bash
 qid=$(python -c 'from src.dataset import load_dataset; print(load_dataset("dev")[0]["qid"])')

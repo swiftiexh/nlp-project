@@ -62,7 +62,10 @@ class DatasetTests(unittest.TestCase):
         self.assertEqual(config["seed"], 42)
         self.assertEqual(config["paths"], {"raw_dir": "data/raw", "processed_dir": "data/processed",
                                            "artifacts_dir": "artifacts", "results_dir": "results"})
-        self.assertEqual(config["dataset"], dataset.DEFAULT_LIMITS)
+        self.assertEqual(config["dataset"], {
+            "dev": {"max_docs": 3, "max_questions": 10},
+            "midterm": {"max_docs": 30, "max_questions": 100},
+        })
         self.assertEqual(config["parser"], {"do_ocr": False, "do_table_structure": True})
         self.assertEqual(config["embedding"]["model"], "BAAI/bge-small-en-v1.5")
         self.assertEqual(config["embedding"]["query_prefix"],
