@@ -1,6 +1,6 @@
 # 复杂 PDF 的结构感知检索问答
 
-《自然语言处理》课程小组作业。成员 A 用 Docling 解析 PDF，再用三种方式生成带来源页码的片段。成员 B 抽检结构块和片段后建立向量索引，后续用同一批问题比较三组实验的检索、问答和引用质量。
+《自然语言处理》课程小组作业。成员 A 用 Docling 解析 PDF，再用三种方式生成带来源页码的片段。成员 B 准备数据集、抽检结构块和片段并建立向量索引。成员 C 用统一流水线比较三组实验的证据覆盖、问答质量和在线开销。
 
 - **E1 固定长度切分**：按阅读顺序拼接内容，再用滑窗切分，相邻片段重叠 32 个内容 Token。
 - **E2 Docling HybridChunker**：使用 Docling 自带的结构化切分，并保留它为检索文本提供的上下文。
@@ -43,7 +43,52 @@ done
 - `dev.jsonl` 和 `midterm.jsonl` 可通过 `src.dataset.load_dataset(split, processed_dir)` 读取。原始页码保存在 `evidence_pages_raw` 中。页码缺失、格式错误或越界时，题目仍参与问答，`page_eval_valid=false` 表示跳过页面评测。
 - `manifest.json` 记录标注文件 SHA-256、抽样参数、实际分布、排除原因和文档哈希检查结果。`excluded` 每题只统计一个排除原因，`unsupported_sources` 分别统计每个不支持的标签涉及多少题。
 
-本阶段只检查物理页码范围，正式评测前仍需对照原文抽检。下文的 `src.eval` 仍使用 `gold_pages` 和 `gold_answer`，暂不能直接读取这两组问答。
+准备阶段只检查物理页码范围，正式评测前仍需对照原文抽检。要记录数据集版本，可在 `configs/midterm.yaml` 的 `dataset.commit` 填入取得数据时的 Git 提交号。
+
+## 中期实验统一入口
+
+`python -m src.pipeline` 使用上述 dev 和 midterm 数据集。原有单模块 CLI 全部保留，用于单份 PDF 调试、结构抽检、全库检索和带引用问答。`src.eval` 继续读取自定义的 `gold_pages`、`gold_answer`，指标见下文。中期实验请用 `src.pipeline` 生成短答案及 MMLongBench-Doc 评分。
+
+从仓库根目录执行以下命令。各子命令默认读取 `configs/midterm.yaml`，可在子命令后用 `--config` 替换。已有冻结的 `data/processed/` 时可跳过 `prepare`。
+
+```bash
+source .venv/bin/activate
+python -m src.pipeline prepare --config configs/midterm.yaml
+python -m src.pipeline parse --split dev
+python -m src.pipeline chunk --split dev --experiment all
+python -m src.pipeline index --split dev --experiment all
+```
+
+三个离线阶段只处理该 split 涉及的文档。`parse` 复用已有的 Docling 文档和结构块，PDF 或解析配置变化后用 `--force` 重新解析。切分或模型变化后重新运行相应的 `chunk` 和 `index`。分组索引写入 `artifacts/indexes/<split>/<experiment>/index.npz`，离线耗时单独保存在 `artifacts/reports/<split>/`。未建分组索引时，问答也能读取单模块 CLI 创建的全库索引。检索始终限定题目所属的 `doc_id`。
+
+### 单题与批量问答
+
+运行前参照 `.env.example` 在当前 shell 中设置 `DASHSCOPE_API_KEY`，按需设置 `LLM_BASE_URL`、`LLM_MODEL`。程序逐项回退到 `OPENAI_API_KEY`、`OPENAI_BASE_URL`、`OPENAI_MODEL`，模型和端点再取 YAML 的 `llm` 配置。请核对密钥与端点相匹配，避免在 YAML 或仓库中保存密钥。程序读取已导出的环境变量，不自动加载 `.env`。默认请求百炼 `qwen-flash`，温度为 0，最多输出 256 Tokens。`enable_thinking: false` 关闭思考，服务不支持该参数时可设为 `null` 以省略它。
+
+```bash
+qid=$(python -c 'from src.dataset import load_dataset; print(load_dataset("dev")[0]["qid"])')
+python -m src.pipeline ask --split dev --qid "$qid" --experiment E1
+python -m src.pipeline run --split dev --experiment all --run-id dev-01
+# 中断后补跑
+python -m src.pipeline run --split dev --experiment all --run-id dev-01 --resume
+# 无需重新调用模型
+python -m src.pipeline summarize --run-id dev-01
+```
+
+- 正式实验将 `parse` 到 `run` 的 `--split` 改为 `midterm` 并使用新的运行名。`chunk`、`index`、`run` 可单选 E1、E2、E3，默认执行全部实验。批跑按冻结题序轮换 E1/E2/E3、E2/E3/E1、E3/E1/E2，串行请求。
+- `ask` 输出 JSON，含答案、实际证据 `used_chunks` 和来源页 `used_pages`。默认检索前 5 块，按排名装入完整块，编号、页码和正文共用 2048 BGE Tokens。超限块跳过，继续尝试后续块。模型只收到统一提示词、证据和问题。来源页表示提供给模型的材料，不能视为经核实的逐句引用。
+- `run` 默认用 split 和时间戳命名。指定 `--resume` 时以 `(experiment, qid, config_hash)` 跳过已落盘的预测，包括已记录的失败。更改模型、检索配置、题集或代码版本会形成新配置，分别汇总。`summarize --split midterm` 和省略运行名的续跑会选取该 split 最近更新的运行。
+
+### 结果与统计口径
+
+`results/<run_id>/run.json` 记录配置、版本和切分统计。各实验目录下的 `retrieval.jsonl` 保存原始 Top-K 命中，`predictions.jsonl` 保存原始及清洗后的答案、使用的片段 ID 与页码、评分、延迟和重试信息。`traces/<qid>.json` 保存实际 `messages`，未请求时为空列表。更换配置后同题的旧消息保留在 `traces/<旧配置哈希>/`。这些文件含文档内容，请按数据许可管理。
+
+`summary.csv` 和 `summary.md` 按实验、配置分别列出总体、纯文本、含表格、单页和跨页结果。CSV 中 `_pct` 表示百分数，`_ms` 表示毫秒。空白或 — 表示缺测。
+
+- Page Recall@K、Page Hit@K 和 Full Coverage 基于检索页并集，Context Page Recall 基于实际装入的页。`page_eval_valid=false` 的题仍计入总体和来源组问答得分，跳过页面指标和单页、跨页分组。
+- QA Score 是逐题得分的平均值，Strict Accuracy 只统计满分题。短答案直接按 [MMLongBench-Doc 单题评分函数](https://github.com/mayubo2333/MMLongBench-Doc/blob/d73f0dc0be7e0a2ff6a403d5fe65fcd96461f384/eval/eval_score.py) 适配评分，省略官方独立模型抽取步骤。字符串和列表可有部分得分。
+- 解析、检索或生成失败保留题目并记零分。无证据时跳过 API 并输出 `Not answerable`，汇总的失败数包含无证据题，另列其数量。默认对超时、网络错误、429 和 5xx 最多重试两次，重试率按至少重试一次的题数除以总题数。
+- 检索、生成和在线总延迟的 P50/P95 只统计 `ok` 题。生成耗时含重试等待，总耗时不含加载索引及评分。平均输入、输出 Token 各自仅统计成功请求中 API 实际返回的用量。
 
 ## 输出与对接
 
@@ -132,4 +177,4 @@ PDF 和生成缓存保存在本地。用 `example.pdf` 验证时，E1、E2、E3 
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-单元测试使用 NumPy、PyYAML 和 pypdfium2，在临时目录生成小型 PDF，并模拟编码器和问答服务，无需下载数据集、模型或设置密钥。自定义编码器可通过 `build_index` 和 `load_index` 的 `embedder` 参数传入，两处须使用相同的编码器。编码器接收文本列表并返回二维向量数组。问答的 `llm(messages)` 应返回形如 `{"answer":"Method A","chunk_ids":["E3:…:00001"]}` 的 JSON 字符串。
+单元测试使用 NumPy、PyYAML 和 pypdfium2，在临时目录生成小型 PDF，并模拟编码器、分词器和问答服务，无需下载数据集、模型或设置密钥。自定义编码器可通过 `build_index` 和 `load_index` 的 `embedder` 参数传入，两处须使用相同的编码器。编码器接收文本列表并返回二维向量数组。`src.qa` 的 `llm(messages)` 应返回形如 `{"answer":"Method A","chunk_ids":["E3:…:00001"]}` 的 JSON 字符串。中期入口 `src.pipeline.main(argv, embedder=..., token_counter=..., client=...)` 可注入离线实现，`token_counter(text)` 返回完整证据的 Token 数，`client(**kwargs)` 接收 Chat Completions 请求参数，返回模拟响应。

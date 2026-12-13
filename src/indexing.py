@@ -38,10 +38,11 @@ def _transformer_vectors(texts, model, batch_size=32):
     return np.concatenate(batches)
 
 
-def _encode(texts, model, embedder):
+def _encode(texts, model, embedder, batch_size=32):
     """建索引和查询使用相同的编码、校验与 L2 归一化逻辑。"""
     if embedder is None:
-        vectors = _transformer_vectors(texts, model)
+        options = {"batch_size": batch_size} if batch_size != 32 else {}
+        vectors = _transformer_vectors(texts, model, **options)
     else:
         vectors = getattr(embedder, "encode", embedder)(texts)
     vectors = np.asarray(vectors, dtype=np.float32)
@@ -66,7 +67,7 @@ class VectorIndex:
         for i, chunk in enumerate(chunks):
             self._by_doc[chunk["doc_id"]].append(i)
 
-    def search(self, query, top_k=5, doc_id=None):
+    def search(self, query, top_k=5, doc_id=None, *, query_prefix=None):
         """返回指定文档或全库中最相似的片段，保留原始字段并附上 score。"""
         if not query.strip():
             raise ValueError("检索问题不能为空")
@@ -76,7 +77,9 @@ class VectorIndex:
         if not indices:
             return []
         vectors = self.vectors if doc_id is None else self.vectors[indices]
-        if self.model == DEFAULT_MODEL and self.embedder is None:
+        if query_prefix is not None:
+            query = query_prefix + query
+        elif self.model == DEFAULT_MODEL and self.embedder is None:
             query = BGE_QUERY_PREFIX + query
         query_vector = _encode([query], self.model, self.embedder)[0]
         if len(query_vector) != vectors.shape[1]:
@@ -94,10 +97,20 @@ def _index_path(indexes_dir, experiment):
 
 
 def build_index(experiment, chunks_dir="artifacts/chunks", indexes_dir="artifacts/indexes",
-                *, model=DEFAULT_MODEL, embedder=None):
+                *, model=DEFAULT_MODEL, embedder=None, doc_ids=None, batch_size=32,
+                token_counter=None, max_tokens=320):
     """构建并原子保存单组索引。自定义编码器可提供 encode(texts) 或直接传入函数。"""
     path = _index_path(indexes_dir, experiment)
-    chunks = [row for _, rows in read_documents(chunks_dir, experiment=experiment) for row in rows]
+    if doc_ids is not None:
+        doc_ids = set(doc_ids)
+        if not doc_ids:
+            raise ValueError("建索引的文档集合不能为空")
+    documents = read_documents(chunks_dir, experiment=experiment, doc_ids=doc_ids)
+    chunks = [row for _, rows in documents for row in rows]
+    if doc_ids is not None:
+        missing = doc_ids - {row["doc_id"] for row in chunks}
+        if missing:
+            raise ValueError(f"{experiment} 缺少文档片段 {sorted(missing)}")
     if not chunks:
         raise ValueError(f"{Path(chunks_dir) / experiment} 没有可索引的片段")
     seen = set()
@@ -109,12 +122,14 @@ def build_index(experiment, chunks_dir="artifacts/chunks", indexes_dir="artifact
         text = row.get("retrieval_text")
         if not isinstance(text, str) or not text.strip():
             raise ValueError(f"{chunk_id} 缺少有效的 retrieval_text")
+        if token_counter is not None and token_counter(text) > max_tokens:
+            raise ValueError(f"{chunk_id} 超过 {max_tokens} Token，拒绝截断建索引")
     chunks.sort(key=lambda row: row["chunk_id"])
     texts = [row["retrieval_text"] for row in chunks]
     # 不把外部编码器误记为默认 BGE，也不序列化可执行对象。
     if embedder is not None:
         model = None
-    vectors = _encode(texts, model, embedder)
+    vectors = _encode(texts, model, embedder, batch_size)
     metadata = {"experiment": experiment, "model": model, "chunks": chunks}
     with atomic_path(path) as staged:
         np.savez_compressed(staged, vectors=vectors,

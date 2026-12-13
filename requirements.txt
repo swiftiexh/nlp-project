@@ -5,3 +5,4 @@ numpy>=1.26
 torch>=2.6
 pyyaml>=6.0
 pypdfium2>=4.30
+openai>=1.55.3
