@@ -5,6 +5,7 @@ paths:
   artifacts_dir: artifacts
   results_dir: results
 dataset:
+  require_text_layer: true
   dev:
     max_docs: 3
     max_questions: 10

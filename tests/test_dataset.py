@@ -62,10 +62,9 @@ class DatasetTests(unittest.TestCase):
         self.assertEqual(config["seed"], 42)
         self.assertEqual(config["paths"], {"raw_dir": "data/raw", "processed_dir": "data/processed",
                                            "artifacts_dir": "artifacts", "results_dir": "results"})
-        self.assertEqual(config["dataset"], {
-            "dev": {"max_docs": 3, "max_questions": 10},
-            "midterm": {"max_docs": 30, "max_questions": 100},
-        })
+        self.assertIs(config["dataset"]["require_text_layer"], True)
+        self.assertEqual(config["dataset"]["dev"], {"max_docs": 3, "max_questions": 10})
+        self.assertEqual(config["dataset"]["midterm"], {"max_docs": 30, "max_questions": 100})
         self.assertEqual(config["parser"], {"do_ocr": False, "do_table_structure": True})
         self.assertEqual(config["embedding"]["model"], "BAAI/bge-small-en-v1.5")
         self.assertEqual(config["embedding"]["query_prefix"],
@@ -146,6 +145,17 @@ class DatasetTests(unittest.TestCase):
         self.assertIs(rows["q00004"]["page_eval_valid"], False)
         self.assertEqual(rows["q00004"]["evidence_pages"], [])
         self.assertEqual(rows["q00005"]["evidence_pages"], [1, 3])
+
+    def test_require_text_layer_excludes_blank_pdf(self):
+        self.pdf("blank.pdf", pages=2)
+        self.config["dataset"] = {"require_text_layer": True}
+        report = self.prepare([sample("blank.pdf")])
+        self.assertEqual(report["excluded_documents"], {"no_text_layer": 1})
+        self.assertEqual(report["excluded"], {"no_text_layer": 1})
+        self.assertEqual(report["eligible_documents"], 0)
+        with patch("src.dataset._pdf_has_text", return_value=True):
+            ok = self.prepare([sample("blank.pdf")])
+        self.assertEqual(ok["eligible_documents"], 1)
 
     def test_bad_pdfs_are_counted_by_document_and_question(self):
         self.pdf()
@@ -280,6 +290,7 @@ class DatasetTests(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, "-m", "src.dataset", "--config", str(CONFIG),
              "--raw-dir", str(self.raw), "--processed-dir", str(self.out), "--seed", "0",
+             "--no-require-text-layer",
              "--dev-docs", "1", "--dev-questions", "1",
              "--midterm-docs", "1", "--midterm-questions", "2"],
             cwd=ROOT, text=True, capture_output=True, check=True,

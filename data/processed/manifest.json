@@ -13,7 +13,8 @@
       "midterm": {
         "max_docs": 30,
         "max_questions": 100
-      }
+      },
+      "require_text_layer": true
     }
   },
   "samples_sha256": "4ffadad60b18cd7ede864155f3e8a366fe4deec2189b3d0a25691b7df4b839e8",
@@ -22,60 +23,64 @@
   "excluded": {
     "unsupported_evidence_sources": 530,
     "no_answer": 225,
-    "invalid_evidence_sources": 19
+    "invalid_evidence_sources": 19,
+    "no_text_layer": 30
   },
   "unsupported_sources": {
     "Chart": 178,
     "Generalized-text (Layout)": 118,
     "Figure": 300
   },
-  "excluded_documents": {},
-  "eligible_documents": 99,
-  "eligible_questions": 308,
+  "excluded_documents": {
+    "no_text_layer": 16
+  },
+  "eligible_documents": 83,
+  "eligible_questions": 278,
   "invalid_page_questions": 6,
   "doc_key_check": {
     "checked": 99,
     "collisions": 0
   },
-  "unsampled_questions": 216,
+  "unsampled_questions": 170,
   "splits": {
     "dev": {
       "documents": 3,
-      "questions": 10,
+      "questions": 8,
       "doc_types": {
         "Financial report": 1,
-        "Research report / Introduction": 2
+        "Research report / Introduction": 1,
+        "Brochure": 1
       },
       "source_types": {
-        "text_only": 3,
-        "with_table": 7
+        "text_only": 2,
+        "with_table": 6
       },
       "page_types": {
-        "single_page": 6,
-        "multi_page": 4,
+        "single_page": 2,
+        "multi_page": 6,
         "invalid": 0
       }
     },
     "midterm": {
       "documents": 30,
-      "questions": 82,
+      "questions": 100,
       "doc_types": {
-        "Tutorial/Workshop": 3,
-        "Academic paper": 7,
-        "Research report / Introduction": 6,
-        "Guidebook": 5,
-        "Financial report": 3,
-        "Brochure": 4,
-        "Administration/Industry file": 2
+        "Tutorial/Workshop": 2,
+        "Academic paper": 6,
+        "Research report / Introduction": 5,
+        "Guidebook": 9,
+        "Financial report": 2,
+        "Brochure": 3,
+        "Administration/Industry file": 3
       },
       "source_types": {
-        "text_only": 39,
-        "with_table": 43
+        "text_only": 48,
+        "with_table": 52
       },
       "page_types": {
-        "single_page": 39,
-        "multi_page": 39,
-        "invalid": 4
+        "single_page": 53,
+        "multi_page": 45,
+        "invalid": 2
       }
     }
   }

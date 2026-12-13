@@ -44,6 +44,9 @@ def _settings(config):
     dataset = config.get("dataset", {})
     if not isinstance(dataset, dict):
         raise ValueError("dataset 应为字典")
+    require_text = dataset.get("require_text_layer", False)
+    if type(require_text) is not bool:
+        raise ValueError("dataset.require_text_layer 应为布尔值")
     limits = {}
     for split, defaults in DEFAULT_LIMITS.items():
         options = dataset.get(split, {})
@@ -55,7 +58,7 @@ def _settings(config):
             if type(value) is not int or value < 0:
                 raise ValueError(f"dataset.{split}.{name} 应为非负整数")
             limits[split][name] = value
-    return seed, paths, limits
+    return seed, paths, limits, require_text
 
 
 def load_config(path):
@@ -114,7 +117,21 @@ def _sample_error(row, sources):
     return None
 
 
-def _pdf_pages(directory, doc_id):
+def _pdf_has_text(pdf):
+    for page in pdf:
+        try:
+            textpage = page.get_textpage()
+            try:
+                if textpage.get_text_range().strip():
+                    return True
+            finally:
+                textpage.close()
+        finally:
+            page.close()
+    return False
+
+
+def _pdf_pages(directory, doc_id, *, require_text_layer=False):
     """一个候选文档只检查一次，返回物理页数和失败原因。"""
     path = directory / doc_id
     if Path(doc_id).is_absolute() or ".." in Path(doc_id).parts or "\0" in doc_id:
@@ -129,12 +146,16 @@ def _pdf_pages(directory, doc_id):
                 return 0, "lfs_pointer"
         with closing(pdfium.PdfDocument(path)) as pdf:
             count = len(pdf)
+            if count <= 0:
+                return 0, "invalid_pdf"
+            if require_text_layer and not _pdf_has_text(pdf):
+                return 0, "no_text_layer"
     except (OSError, pdfium.PdfiumError):
         return 0, "invalid_pdf"
-    return (count, None) if count > 0 else (0, "invalid_pdf")
+    return count, None
 
 
-def _candidates(data, directory):
+def _candidates(data, directory, *, require_text_layer=False):
     grouped = defaultdict(list)
     excluded = Counter()
     unsupported_sources = Counter()
@@ -172,7 +193,7 @@ def _candidates(data, directory):
         if key in keys:
             raise ValueError(f"doc_key {key} 碰撞：{keys[key]} 和 {doc_id}")
         keys[key] = doc_id
-        count, reason = _pdf_pages(directory, doc_id)
+        count, reason = _pdf_pages(directory, doc_id, require_text_layer=require_text_layer)
         if reason:
             excluded_docs[reason] += 1
             excluded[reason] += len(rows)
@@ -254,14 +275,14 @@ def _write_outputs(directory, documents, splits, manifest):
 
 def prepare_dataset(config):
     """生成文档清单、两组问答和统计报告，返回与 manifest.json 一致的字典。"""
-    seed, paths, limits = _settings(config)
+    seed, paths, limits, require_text = _settings(config)
     raw = ROOT / paths["raw_dir"]
     data = (raw / "samples.json").read_bytes()
-    documents, candidates, stats = _candidates(data, raw / "documents")
+    documents, candidates, stats = _candidates(data, raw / "documents", require_text_layer=require_text)
     splits = _sample(candidates, seed, limits)
     selected = sorted({row["doc_id"] for rows in splits.values() for row in rows})
     manifest = {
-        "seed": seed, "config": {"paths": paths, "dataset": limits},
+        "seed": seed, "config": {"paths": paths, "dataset": {**limits, "require_text_layer": require_text}},
         "samples_sha256": hashlib.sha256(data).hexdigest(),
         "sampling_rule": "按 doc_id 排序后用 seed 打乱，先 dev 后 midterm，文档不复用。"
                          "至少两份文档时为启用的 midterm 预留一份。文档内随机打乱后轮流取题。",
@@ -287,6 +308,8 @@ def main():
     parser.add_argument("--raw-dir")
     parser.add_argument("--processed-dir")
     parser.add_argument("--seed", type=int)
+    parser.add_argument("--no-require-text-layer", action="store_true",
+                        help="允许保留无文字层的扫描/纯图片 PDF")
     for split in DEFAULT_LIMITS:
         parser.add_argument(f"--{split}-docs", type=int, help=f"{split} 文档数上限")
         parser.add_argument(f"--{split}-questions", type=int, help=f"{split} 题数上限")
@@ -295,6 +318,8 @@ def main():
         config = load_config(args.config)
         if args.seed is not None:
             config["seed"] = args.seed
+        if args.no_require_text_layer:
+            config.setdefault("dataset", {})["require_text_layer"] = False
         for name in ("raw_dir", "processed_dir"):
             if getattr(args, name) is not None:
                 config["paths"][name] = getattr(args, name)
