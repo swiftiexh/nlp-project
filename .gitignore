@@ -6,3 +6,4 @@ data/raw/
 /doc/*.pdf
 results/*/*/traces/
 results/*/*/retrieval.jsonl
+results/mock/

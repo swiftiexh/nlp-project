@@ -360,8 +360,8 @@ class PipelineTests(unittest.TestCase):
         directory = self.results / run["run_id"]
         messages = [c.kwargs["messages"] for c in self.client.call_args_list]
         expected = ["E1", "E2", "E3", "E2", "E3", "E1", "E3", "E1", "E2"]
-        self.assertEqual(len(messages), 9)
-        for i, (exp, sent) in enumerate(zip(expected, messages, strict=True)):
+        self.assertEqual(len(messages), len(expected))
+        for i, (exp, sent) in enumerate(zip(expected, messages)):
             qid = f"q{i // 3 + 1}"
             self.assertIn(f"{exp} evidence", sent[1]["content"])
             self.assertIn(f"Question: {qid.upper()}?", sent[1]["content"])
@@ -423,6 +423,17 @@ class PipelineTests(unittest.TestCase):
             pipeline.run_experiments(self.config, "dev", ["E2"], run_id="final", resume=True)
         result = self.cli("summarize", "--split", "midterm")
         self.assertEqual(result["run_id"], "final")
+
+    def test_audit_requires_identical_questions(self):
+        self.cli("index", "--split", "dev", "--experiment", "all")
+        self.cli("run", "--split", "dev", "--experiment", "all", "--run-id", "check")
+        self.assertEqual(self.cli("audit", "--run-id", "check")["checked"], 9)
+        directory = self.results / "check"
+        path = directory / "E2" / "predictions.jsonl"
+        rows = list(read_jsonl(path))
+        pipeline._write_jsonl(path, rows[:-1])
+        with self.assertRaisesRegex(ValueError, "缺少预测"):
+            pipeline.audit_run(directory, pipeline._samples(self.config, "dev"))
 
     def test_resume_after_interruption_deduplicates_and_keeps_rotation(self):
         self.cli("index")

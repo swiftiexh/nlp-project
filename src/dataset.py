@@ -12,7 +12,6 @@ from contextlib import ExitStack, closing
 from itertools import islice, zip_longest
 from pathlib import Path
 
-import pypdfium2 as pdfium
 import yaml
 
 from .artifacts import atomic_path, document_key, read_jsonl, valid_pages
@@ -133,6 +132,8 @@ def _pdf_has_text(pdf):
 
 def _pdf_pages(directory, doc_id, *, require_text_layer=False):
     """一个候选文档只检查一次，返回物理页数和失败原因。"""
+    import pypdfium2 as pdfium
+
     path = directory / doc_id
     if Path(doc_id).is_absolute() or ".." in Path(doc_id).parts or "\0" in doc_id:
         return 0, "invalid_doc_id"

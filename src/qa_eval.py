@@ -113,7 +113,7 @@ def score_answer(answer, prediction, answer_format) -> float:
                 exact = _exact(gold[0])
             if exact:
                 return float("-".join(gold) == "-".join(guess))
-            return min(_anls(a, b) for a, b in zip(gold, guess, strict=True))
+            return min(_anls(a, b) for a, b in zip(gold, guess))
     except (ValueError, TypeError, OverflowError, SyntaxError, RecursionError):
         return 0.0
     gold, guess = _clean(answer), _clean(prediction)

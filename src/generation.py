@@ -6,7 +6,7 @@ import re
 import time
 from functools import lru_cache
 from urllib import request
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 from .chunking import DEFAULT_MODEL, _token_count
 
@@ -103,6 +103,8 @@ def _completion(api_key, base_url, timeout):
 
 
 def _status_code(error):
+    if isinstance(error, HTTPError):
+        return error.code
     # 兼容 SDK、HTTPError 和带 response 的兼容客户端。只记录数值 HTTP 状态。
     for status in (getattr(error, "status_code", None), getattr(error, "status", None),
                    getattr(getattr(error, "response", None), "status_code", None),

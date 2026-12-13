@@ -345,6 +345,51 @@ def run_experiments(config, split, experiments, *, run_id=None, resume=False, em
     return directory
 
 
+def audit_run(directory, samples):
+    """按冻结样本重算三组评分，禁止缺题、重复或混用配置。"""
+    meta = json.loads((directory / "run.json").read_text("utf-8"))
+    gold = {s["qid"]: s for s in samples}
+    fingerprint = _digest(samples)
+    digest = None
+    records = {}
+    for exp in EXPERIMENTS:
+        for row in read_jsonl(directory / exp / "predictions.jsonl"):
+            qid = row["qid"]
+            sample = gold.get(qid)
+            if (not sample or row["experiment"] != exp or row["split"] != meta["split"]
+                    or row["doc_id"] != sample["doc_id"] or (exp, qid) in records):
+                raise ValueError(f"{exp} {qid} 重复或样本不匹配")
+            if digest is None:
+                digest = row["config_hash"]
+                settings = meta["configurations"].get(digest, {}).get("settings", {})
+                if settings.get("samples_sha256") != fingerprint:
+                    raise ValueError("冻结样本与运行记录不一致")
+            if row["config_hash"] != digest:
+                raise ValueError(f"{exp} {qid} 配置不一致")
+            expected = qa_eval.score_prediction(sample, row)
+            for field, value in expected.items():
+                if row[field] != value:
+                    raise ValueError(f"{exp} {qid} {field} 复算结果不一致")
+            records[exp, qid] = row
+        missing = [q for q in gold if (exp, q) not in records]
+        if missing:
+            raise ValueError(f"{exp} 缺少预测 {missing}")
+
+    lines = ["# 三组问答逐题复核", "", "来源页表示实际送入模型的片段页码。"]
+    for qid, sample in gold.items():
+        pages = sample["evidence_pages"] if sample["page_eval_valid"] else "不参与页码评分"
+        lines.extend(["", f"## {qid} · {sample['doc_id']}", "", sample["question"].strip(),
+                      "", f"参考答案 {sample['answer']}，参考页 {pages}", ""])
+        for exp in EXPERIMENTS:
+            r = records[exp, qid]
+            lines.append(f"- {exp} · {r['status']} · {r['prediction']} · 得分 {r['qa_score']:.4f}"
+                         f" · 来源页 {r['used_pages']} · 片段 {', '.join(r['used_chunk_ids'])}")
+    path = directory / "qa_cases.md"
+    with atomic_path(path) as staged:
+        staged.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return {"checked": len(records), "cases": path}
+
+
 def _parser():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -352,12 +397,13 @@ def _parser():
         ("prepare", "准备数据集"), ("parse", "解析并缓存 PDF"), ("chunk", "按实验切分"),
         ("index", "按 split 建索引"), ("ask", "单题检索并输出答案及证据"),
         ("run", "轮换实验并逐题保存结果"), ("summarize", "从已有预测重新汇总"),
+        ("audit", "对照冻结数据复核三组预测并输出逐题对照"),
     ):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("--config", type=Path, default=ROOT / "configs/midterm.yaml")
         if name != "prepare":
             command.add_argument("--split", choices=("dev", "midterm"),
-                                 default=None if name == "summarize" else "dev")
+                                 default=None if name in ("summarize", "audit") else "dev")
         if name in ("chunk", "index", "run"):
             command.add_argument("--experiment", choices=(*EXPERIMENTS, "all"), default="all")
         if name == "parse":
@@ -365,7 +411,7 @@ def _parser():
         if name == "ask":
             command.add_argument("--experiment", choices=EXPERIMENTS, required=True)
             command.add_argument("--qid", required=True)
-        if name in ("run", "summarize"):
+        if name in ("run", "summarize", "audit"):
             command.add_argument("--run-id")
         if name == "run":
             command.add_argument("--resume", action="store_true")
@@ -379,6 +425,10 @@ def _dispatch(args, embedder, token_counter, client):
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     if not isinstance(config, dict) or not isinstance(config.get("paths", {}), dict):
         raise ValueError("配置及 paths 应为字典")
+    if args.command == "audit":
+        directory = _run_directory(config, args.split, args.run_id, latest=True)
+        split = json.loads((directory / "run.json").read_text("utf-8"))["split"]
+        return audit_run(directory, _samples(config, split))
     if args.command == "summarize":
         directory = _run_directory(config, args.split, args.run_id, latest=True)
         qa_eval.summarize_run(directory)

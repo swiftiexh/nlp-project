@@ -188,3 +188,14 @@ PDF 和生成缓存保存在本地。用 `example.pdf` 验证时，E1、E2、E3 
 ```
 
 单元测试使用 NumPy、PyYAML 和 pypdfium2，在临时目录生成小型 PDF，并模拟编码器、分词器和问答服务，无需下载数据集、模型或设置密钥。自定义编码器可通过 `build_index` 和 `load_index` 的 `embedder` 参数传入，两处须使用相同的编码器。编码器接收文本列表并返回二维向量数组。`src.qa` 的 `llm(messages)` 应返回形如 `{"answer":"Method A","chunk_ids":["E3:…:00001"]}` 的 JSON 字符串。中期入口 `src.pipeline.main(argv, embedder=..., token_counter=..., client=...)` 可注入离线实现，`token_counter(text)` 返回完整证据的 Token 数，`client(**kwargs)` 接收 Chat Completions 请求参数，返回模拟响应。
+
+### 离线复核三组预测
+
+已提交的冻结数据和预测可直接复核，只需 NumPy 和 PyYAML。以下命令不调用模型，不需要原始 PDF 或向量索引。
+
+```bash
+python -m src.pipeline audit --run-id dev-deepseek
+python -m src.pipeline audit --run-id midterm-deepseek
+```
+
+程序核对运行记录中的数据集哈希、三组配置标识、题号及文档归属，重算答案得分、分组与页面指标。发现缺题、重复或得分不一致时停止。通过后在对应运行目录生成 qa_cases.md，逐题列出参考答案、预测、得分、实际使用页码和片段 ID。复核依据已保存的预测，不能验证原始片段正文或 API 调用。
