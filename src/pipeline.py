@@ -1,3 +1,4 @@
+<<<<<<< Updated upstream
 """中期实验统一入口。离线准备索引，在线逐题检索、生成、评分和持久化。"""
 
 import argparse
@@ -8,10 +9,23 @@ import subprocess
 import time
 from datetime import datetime, timezone
 from importlib import metadata
+=======
+"""Shared midterm CLI. Run from repository root."""
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from importlib.metadata import distributions
+>>>>>>> Stashed changes
 from pathlib import Path
 
 import yaml
 
+<<<<<<< Updated upstream
 from . import chunking, dataset, generation, indexing, qa_eval
 from .artifacts import EXPERIMENTS, atomic_path, document_key, read_jsonl
 from .dataset import ROOT
@@ -468,7 +482,220 @@ def main(argv=None, *, embedder=None, token_counter=None, client=None):
         print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     except (OSError, RuntimeError, ValueError, yaml.YAMLError) as error:
         parser.exit(1, f"{error}\n")
+=======
+from . import generation as gen
+from .qa_eval import score_answer
+
+
+def read(path):
+    return [json.loads(line) for line in path.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
+
+
+def append(path, item):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        print(json.dumps(item, ensure_ascii=False), file=f)
+
+
+def run_question(sample, experiment, config):
+    qid, doc, question = (sample[k] for k in ("qid", "doc_id", "question"))
+    identity = dict(qid=qid, doc_id=doc, experiment=experiment)
+    start = time.perf_counter()
+    try:
+        if "_replay" in config:
+            ret = dict(config["_replay"][experiment, qid], retrieval_ms=None)
+            if ret["doc_id"] != doc:
+                raise ValueError("Replay document mismatch")
+        else:
+            ret = config["_retrieve"](config["_indices"][experiment, doc], question,
+                                      top_k=config["retrieval"]["top_k"])
+        hits = ret["hits"] if ret["status"] == "ok" else []
+        if any(h["chunk"]["doc_id"] != doc or h["chunk"]["experiment"] != experiment for h in hits):
+            raise ValueError("Index mismatch")
+    except Exception as exc:
+        ret = dict(status="error", error=type(exc).__name__, hits=[], retrieval_ms=None)
+        hits = []
+    before = time.perf_counter()
+    context = gen.build_context(hits, config)
+    row = gen.generate_answer(question, context, config)
+    end = time.perf_counter()
+    total = None if "_replay" in config else (end-start)*1000
+    if ret["status"] == "error":
+        row.update(status="retrieval_error", error=ret["error"], prediction=None)
+    row.update(identity, config_hash=config["config_hash"], total_ms=total,
+               context_ms=(end-before)*1000 - (row["generation_ms"] or 0),
+               retrieval_ms=ret["retrieval_ms"],
+               retrieved_chunk_ids=[h["chunk"]["chunk_id"] for h in hits],
+               retrieved_pages=sorted({p for h in hits for p in h["chunk"]["pages"]}),
+               retrieval=dict(ret, **identity), **context)
+    row["qa_score"] = 0.
+    if row["status"] == "ok" and "answer" in sample:
+        try:
+            row["qa_score"] = score_answer(sample["answer"], row["prediction"], sample["answer_format"])
+        except Exception as exc:
+            row.update(status="parse_error", error="Scoring: " + type(exc).__name__)
+    return row
+
+
+def setup_mock(cfg):
+    from types import SimpleNamespace as Obj
+    def retrieve(index, question, top_k):
+        return dict(status="ok", hits=index[:top_k], retrieval_ms=None, error=None)
+
+    def create(messages, **kwargs):
+        answer = messages[1]["content"].split("\n")[2]
+        return Obj(model="mock", choices=[Obj(message=Obj(content=answer))])
+
+    cfg.update(_retrieve=retrieve, _tokenizer=Obj(encode=lambda text, **kw: text.split()),
+               _client=Obj(chat=Obj(completions=Obj(create=create))))
+    for r in read(Path("tests/fixtures/hits.jsonl")):
+        cfg["_indices"][r["experiment"], r["doc_id"]] = r["hits"]
+
+
+def offline(stage, cfg, docs, experiments, root):
+    from .parsing import document_key, parse_pdf, save_parsed, load_parsed
+    artifacts = Path(cfg["paths"]["artifacts_dir"])
+    parsed = artifacts / "parsed"
+    parsed.mkdir(parents=True, exist_ok=True)
+    if stage == "chunk":
+        from .chunking import build_chunks
+    if stage == "index":
+        from .retrieval import build_index
+    for doc, info in docs.items():
+        for exp in (["shared"] if stage == "parse" else experiments):
+            path = artifacts / "chunks" / exp / (document_key(doc)+".jsonl")
+            start = time.perf_counter()
+            stats = dict(stage=stage, experiment=exp, doc_id=doc)
+            if stage == "parse":
+                save_parsed(parse_pdf(Path(info["pdf_path"]), doc, cfg), parsed)
+            elif stage == "chunk":
+                chunks = build_chunks(load_parsed(doc, parsed), exp, cfg)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = path.with_suffix(".tmp")
+                tmp.write_text("".join(json.dumps(c, ensure_ascii=False)+"\n" for c in chunks), encoding="utf8")
+                tmp.replace(path)
+                stats.update(chunk_count=len(chunks), tokens=sum(c["token_count"] for c in chunks))
+            else:
+                cfg["_indices"][exp, doc] = build_index(read(path), cfg)
+            stats["ms"] = (time.perf_counter()-start)*1000
+            append(root/"offline.jsonl", stats)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("stage", choices="prepare parse chunk index ask run summarize".split())
+    p.add_argument("--config", default="configs/midterm.yaml")
+    p.add_argument("--split", choices=["dev", "midterm"], default="dev")
+    p.add_argument("--experiment", choices=["all","E1","E2","E3"], default="all")
+    p.add_argument("--qid")
+    p.add_argument("--mock", action="store_true")
+    p.add_argument("--replay", type=Path)
+    args = p.parse_args()
+    if args.replay and (args.mock or args.stage not in ("ask","run","summarize")):
+        p.error("--replay is for real ask/run/summarize only")
+    cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8-sig"))
+    if args.mock and (args.split != "dev" or args.stage not in ("ask","run","summarize")):
+        p.error("Mock supports dev ask/run/summarize only")
+    if args.stage == "prepare":
+        from .dataset import prepare_dataset
+        return prepare_dataset(cfg)
+    paths = cfg["paths"]
+    data = Path("tests/fixtures" if args.mock else paths["processed_dir"])
+    split = args.split
+    source = data/(split+".jsonl")
+    if not source.exists():
+        p.error(f"Missing B dataset {source}. Use --mock for local checks.")
+    samples = read(source)
+    if not samples or len({s["qid"] for s in samples}) != len(samples):
+        p.error("Empty data or duplicate qid")
+    if args.stage == "ask":
+        samples = [s for s in samples if s["qid"] == args.qid]
+        if not samples:
+            p.error("Specify a valid --qid")
+    exps = cfg["experiments"] if args.experiment == "all" else [args.experiment]
+    base = Path(paths["results_dir"])/("mock" if args.mock else split)
+    if args.replay:
+        base = base/"replay"
+    cfg["_indices"] = {}
+    docs = {s["doc_id"] for s in samples}
+    if args.stage in ("parse","chunk","index"):
+        info = {d["doc_id"]: d for d in read(data/"documents.jsonl")}
+        return offline(args.stage, cfg, {d:info[d] for d in sorted(docs)}, exps, base)
+    if args.stage == "summarize":
+        from .summary import summarize
+        return summarize(base, samples, exps)
+    if args.mock:
+        setup_mock(cfg)
+    else:
+        if not os.getenv("DASHSCOPE_API_KEY"):
+            p.error("Missing DASHSCOPE_API_KEY")
+        opts = cfg["llm"]
+        opts.update(model=os.getenv("LLM_MODEL", opts["model"]),
+                    base_url=os.getenv("LLM_BASE_URL", opts["base_url"]))
+        emb = cfg["embedding"]
+        cfg.update(_client=gen.client(opts),
+                   _tokenizer=gen.tokenizer(emb["model"], emb.get("revision")))
+        if args.replay:
+            cfg["_replay"] = {(e,r["qid"]):r for e in exps
+                              for r in read(args.replay/e/"retrieval.jsonl") if r["experiment"] == e}
+        else:
+            from .retrieval import retrieve
+            cfg["_retrieve"] = retrieve
+            offline("index", cfg, dict.fromkeys(sorted(docs)), exps, base)
+
+    files = [source, *Path("src").glob("*.py")]
+    if args.mock:
+        files.append(data/"hits.jsonl")
+    elif args.replay:
+        files.extend(args.replay/e/"retrieval.jsonl" for e in cfg["experiments"])
+    else:
+        from .parsing import document_key
+        files.extend(Path(paths["artifacts_dir"])/"chunks"/e/(document_key(d)+".jsonl")
+                     for e in cfg["experiments"] for d in docs)
+    metadata = dict(config={k:v for k,v in cfg.items() if not k.startswith("_")},
+                    manifest=json.loads((data/"manifest.json").read_text(encoding="utf-8-sig"))
+                    if (data/"manifest.json").exists() else None,
+                    python=sys.version, prompt=gen.SYSTEM, mock=args.mock,
+                    commit=subprocess.getoutput("git rev-parse HEAD"),
+                    dependencies={d.metadata["Name"]:d.version for d in distributions() if d.metadata["Name"]},
+                    hashes={str(f):hashlib.sha256(f.read_bytes()).hexdigest() for f in files if f.exists()})
+    key = hashlib.sha256(json.dumps(metadata, sort_keys=True).encode()).hexdigest()
+    cfg["config_hash"] = key
+    root = base/key[:16]
+    done = set()
+    if args.stage == "run":
+        root.mkdir(parents=True, exist_ok=True)
+        if (base/"offline.jsonl").exists() and not (root/"offline.jsonl").exists():
+            (root/"offline.jsonl").write_bytes((base/"offline.jsonl").read_bytes())
+        append(root/"runs.jsonl", dict(metadata, config_hash=key, date=datetime.now(timezone.utc).isoformat()))
+        (base/"latest").write_text(key[:16])
+        for e in exps:
+            file = root/e/"predictions.jsonl"
+            if file.exists():
+                done.update((e,r["qid"]) for r in read(file) if r["config_hash"] == key)
+    for i,s in enumerate(samples):
+        offset = i % len(exps)
+        for e in exps[offset:]+exps[:offset]:
+            if (e,s["qid"]) in done:
+                continue
+            row = run_question(s,e,cfg)
+            if args.stage == "ask":
+                print(json.dumps(row, ensure_ascii=False, indent=2))
+                continue
+            append(root/e/"retrieval.jsonl", row.pop("retrieval"))
+            trace = {k:row.pop(k) for k in ("messages","text","used_chunks")}
+            append(root/e/"trace.jsonl", dict(trace, experiment=e, qid=s["qid"], config_hash=key))
+            append(root/e/"predictions.jsonl", row)
+            print(e, s["qid"], row["status"], flush=True)
+    if args.stage == "run":
+        from .summary import summarize
+        summarize(base, samples, exps)
+>>>>>>> Stashed changes
 
 
 if __name__ == "__main__":
     main()
+<<<<<<< Updated upstream
+=======
+
+>>>>>>> Stashed changes

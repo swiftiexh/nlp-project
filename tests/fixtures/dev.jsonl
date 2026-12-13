@@ -1,0 +1,3 @@
+{"doc_id":"mock1.pdf","qid":"q1","answer":"62%","question":"What is the recall?","answer_format":"Float","evidence_pages":[4],"page_eval_valid":true,"evidence_sources":["Pure-text"]}
+{"doc_id":"mock2.pdf","qid":"q2","answer":["A","B"],"question":"Which groups participated?","answer_format":"List","evidence_pages":[4],"page_eval_valid":true,"evidence_sources":["Table"]}
+{"doc_id":"mock3.pdf","qid":"q3","answer":"blue","question":"What color?","answer_format":"String","evidence_pages":[4],"page_eval_valid":true,"evidence_sources":["Pure-text"]}

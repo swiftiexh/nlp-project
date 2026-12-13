@@ -1,3 +1,4 @@
+<<<<<<< Updated upstream
 """MMLongBench-Doc 单题评分、页面覆盖和分组汇总。"""
 
 import ast
@@ -270,3 +271,33 @@ def summarize_run(run_dir):
     with atomic_path(directory / "summary.md") as staged:
         staged.write_text(render_markdown(summary), encoding="utf-8")
     return summary
+=======
+import ast
+import json
+import re
+
+from ._official import eval_score
+
+
+def clean(text):
+    text = text.strip()
+    match = re.fullmatch(r'```(?:json|text)?\s*(.*?)\s*```', text, re.I | re.S)
+    return match[1] if match else text
+
+
+def score_answer(answer, prediction, answer_format):
+    kind = {"Integer": "Int", "String": "Str"}.get(answer_format, answer_format)
+    if kind == "List":
+        if isinstance(answer, str) and answer.strip().startswith("["):
+            answer = ast.literal_eval(answer.strip())
+        if isinstance(prediction, str) and prediction.startswith("["):
+            try:
+                prediction = json.loads(prediction)
+            except ValueError:
+                return 0.0
+        if prediction == []:
+            return 0.0
+    elif kind not in ("Int", "Float", "Str", "None"):
+        raise ValueError(f"Unknown format {kind}")
+    return eval_score(answer, prediction, kind)
+>>>>>>> Stashed changes

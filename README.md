@@ -1,6 +1,10 @@
 # 复杂 PDF 的结构感知检索问答
 
+<<<<<<< Updated upstream
 《自然语言处理》课程小组作业。成员 A 用 Docling 解析 PDF，再用三种方式生成带来源页码的片段。成员 B 准备数据集、抽检结构块和片段并建立向量索引。成员 C 用统一流水线比较三组实验的证据覆盖、问答质量和在线开销。
+=======
+《自然语言处理》课程小组作业。已包含 A 的 PDF 解析与切分，以及 C 的问答、评测与实验入口。真实在线实验还依赖 B 的数据集与检索模块。文末提供 C 的独立测试和联调命令。
+>>>>>>> Stashed changes
 
 - **E1 固定长度切分**：按阅读顺序拼接内容，再用滑窗切分，相邻片段重叠 32 个内容 Token。
 - **E2 Docling HybridChunker**：使用 Docling 自带的结构化切分，并保留它为检索文本提供的上下文。
@@ -187,6 +191,7 @@ PDF 和生成缓存保存在本地。用 `example.pdf` 验证时，E1、E2、E3 
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
+<<<<<<< Updated upstream
 单元测试使用 NumPy、PyYAML 和 pypdfium2，在临时目录生成小型 PDF，并模拟编码器、分词器和问答服务，无需下载数据集、模型或设置密钥。自定义编码器可通过 `build_index` 和 `load_index` 的 `embedder` 参数传入，两处须使用相同的编码器。编码器接收文本列表并返回二维向量数组。`src.qa` 的 `llm(messages)` 应返回形如 `{"answer":"Method A","chunk_ids":["E3:…:00001"]}` 的 JSON 字符串。中期入口 `src.pipeline.main(argv, embedder=..., token_counter=..., client=...)` 可注入离线实现，`token_counter(text)` 返回完整证据的 Token 数，`client(**kwargs)` 接收 Chat Completions 请求参数，返回模拟响应。
 
 ### 离线复核三组预测
@@ -199,3 +204,37 @@ python -m src.pipeline audit --run-id midterm-deepseek
 ```
 
 程序核对运行记录中的数据集哈希、三组配置标识、题号及文档归属，重算答案得分、分组与页面指标。发现缺题、重复或得分不一致时停止。通过后在对应运行目录生成 qa_cases.md，逐题列出参考答案、预测、得分、实际使用页码和片段 ID。复核依据已保存的预测，不能验证原始片段正文或 API 调用。
+=======
+## 成员 C · 问答与评测
+
+在项目根目录运行。离线自测只需要 PyYAML，不消耗 API 额度。模拟分词按空白计数，模拟模型读取证据首行，第三题故意无证据。任何模拟指标都不能用于论文或实验主表。
+
+```bash
+python -m pip install PyYAML
+python -m unittest discover -s tests -p test_task_c.py
+python -m src.pipeline ask --mock --qid q1 --experiment E1
+python -m src.pipeline run --mock
+python -m src.pipeline summarize --mock
+```
+
+真实联调使用 Python 3.11，运行 `python -m pip install -r requirements.txt` 并安装 B 模块依赖。通过本机环境安全设置 DASHSCOPE_API_KEY，可选 LLM_BASE_URL 和 LLM_MODEL。程序不自动加载 .env。真实 ask/run 会向配置的服务发送问题和证据并可能计费。先锁定模型版本并确认数据允许发送。
+
+默认配置为 configs/midterm.yaml，可用 --config 指定副本。B 需提供 src.dataset.prepare_dataset(config)、src.retrieval.build_index(chunks,config) 和 retrieve(index,question,top_k)，数据格式见开发计划第 4 节。index 的磁盘缓存由 B 管理，run 在计时前调用 build_index 获取内存索引。若仅有 B 的文件，可先用最后一条回放命令，目录下按 E1/E2/E3 放置 retrieval.jsonl，仍需 processed 下的同名数据集。回放不测在线总延迟。
+
+```bash
+python -m src.pipeline prepare
+python -m src.pipeline parse --split dev
+python -m src.pipeline chunk --split dev --experiment all
+python -m src.pipeline index --split dev --experiment all
+python -m src.pipeline ask --split dev --qid q00001 --experiment E1
+python -m src.pipeline run --split dev --experiment all
+python -m src.pipeline summarize --split dev
+python -m src.pipeline run --split dev --replay path/to/retrieval_root
+```
+
+将 q00001 换成有效题号。先抽查至少 10 道 dev 预测和实际消息，再冻结 manifest、依赖、embedding.revision、LLM 快照和代码，将 dev 换为 midterm 重跑各阶段。若要修复评分后重新实验，代码变更会创建新的运行目录。相同配置重复 run 跳过已记录题目，包括失败题。只运行部分实验时汇总仅含选中组，完成三组后再 summarize。
+
+结果在 results/{mock,dev,midterm}/ 下，回放另加 replay 层。latest 指向最近批次。每组含 retrieval.jsonl、trace.jsonl 和 predictions.jsonl。runs.jsonl 记录配置、版本和哈希。summary.csv 汇总总体指标，groups.csv 分文本/表格及单页/多页，qa_cases.md 按题对照。切分数量、平均长度及离线阶段时间来自统一入口产生的 offline.jsonl，请在同一配置下连续执行各阶段。
+
+页面指标按计划第 3.2 节在有效标注上计算。QA 宏平均和满分率均含失败题，非 ok 计失败。成功样本延迟采用最近秩百分位，阶段均值和用量忽略缺失值。retry_pct 为发生重试的题目占全部题目的百分比。来源页表示提供给模型的证据。评分复用 [MMLongBench-Doc 单题函数](https://github.com/mayubo2333/MMLongBench-Doc/blob/d73f0dc0be7e0a2ff6a403d5fe65fcd96461f384/eval/eval_score.py)，移除调试输出和动态求值，直接评短答案，省略官方额外抽取模型。
+>>>>>>> Stashed changes

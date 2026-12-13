@@ -1,0 +1,9 @@
+{"experiment":"E1","doc_id":"mock1.pdf","hits":[{"rank":1,"score":0.9,"chunk":{"experiment":"E1","doc_id":"mock1.pdf","chunk_id":"E1:1","retrieval_text":"62%","pages":[4]}}]}
+{"experiment":"E2","doc_id":"mock1.pdf","hits":[{"rank":1,"score":0.9,"chunk":{"experiment":"E2","doc_id":"mock1.pdf","chunk_id":"E2:1","retrieval_text":"62%","pages":[4]}}]}
+{"experiment":"E3","doc_id":"mock1.pdf","hits":[{"rank":1,"score":0.9,"chunk":{"experiment":"E3","doc_id":"mock1.pdf","chunk_id":"E3:1","retrieval_text":"62%","pages":[4]}}]}
+{"experiment":"E1","doc_id":"mock2.pdf","hits":[{"rank":1,"score":0.9,"chunk":{"experiment":"E1","doc_id":"mock2.pdf","chunk_id":"E1:2","retrieval_text":"[\"A\",\"B\"]","pages":[4]}}]}
+{"experiment":"E2","doc_id":"mock2.pdf","hits":[{"rank":1,"score":0.9,"chunk":{"experiment":"E2","doc_id":"mock2.pdf","chunk_id":"E2:2","retrieval_text":"[\"A\",\"B\"]","pages":[4]}}]}
+{"experiment":"E3","doc_id":"mock2.pdf","hits":[{"rank":1,"score":0.9,"chunk":{"experiment":"E3","doc_id":"mock2.pdf","chunk_id":"E3:2","retrieval_text":"[\"A\",\"B\"]","pages":[4]}}]}
+{"experiment":"E1","doc_id":"mock3.pdf","hits":[]}
+{"experiment":"E2","doc_id":"mock3.pdf","hits":[]}
+{"experiment":"E3","doc_id":"mock3.pdf","hits":[]}
