@@ -27,6 +27,24 @@ done
 
 换用其他 PDF 时，把解析命令里的路径和切分命令里的文件名换成对应值。解析时也可以用 `--doc-id` 指定 ID，切分时传入同一个 ID。
 
+## 准备中期数据集
+
+从 [MMLongBench-Doc 官方仓库](https://github.com/mayubo2333/MMLongBench-Doc) 的同一提交取得 `data/samples.json` 和 `data/documents/`（使用 Git LFS 时先拉取 PDF 实体），放到 `data/raw/` 下。也可以用 `--raw-dir` 直接指定含这两项的目录。在项目根目录运行以下命令即可生成数据集。
+
+```bash
+.venv/bin/python -m src.dataset --config configs/midterm.yaml
+```
+
+默认用种子 42 按文档划分。dev 上限为 3 份文档、10 题，midterm 上限为 15 份文档、100 题。可在 YAML 的 `dataset` 下调整，或传入 `--seed`、`--dev-docs`、`--dev-questions`、`--midterm-docs`、`--midterm-questions`。仅保留有答案且证据全部来自文本或表格的题目。合格数据不足时按实际数量输出。
+
+默认写入 `data/processed/`，可用 `--processed-dir` 覆盖。相对路径以仓库根目录为准。
+
+- `documents.jsonl` 列出两组用到的 PDF、文档 ID、ID 哈希及物理页数。
+- `dev.jsonl` 和 `midterm.jsonl` 可通过 `src.dataset.load_dataset(split, processed_dir)` 读取。原始页码保存在 `evidence_pages_raw` 中。页码缺失、格式错误或越界时，题目仍参与问答，`page_eval_valid=false` 表示跳过页面评测。
+- `manifest.json` 记录标注文件 SHA-256、抽样参数、实际分布、排除原因和文档哈希检查结果。`excluded` 每题只统计一个排除原因，`unsupported_sources` 分别统计每个不支持的标签涉及多少题。
+
+本阶段只检查物理页码范围，正式评测前仍需对照原文抽检。下文的 `src.eval` 仍使用 `gold_pages` 和 `gold_answer`，暂不能直接读取这两组问答。
+
 ## 输出与对接
 
 - `artifacts/parsed/` 保存原始 Docling JSON 和按阅读顺序排列的结构块 JSONL。
@@ -114,4 +132,4 @@ PDF 和生成缓存保存在本地。用 `example.pdf` 验证时，E1、E2、E3 
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-单元测试仅需 NumPy 和标准库，使用临时目录和模拟编码器、问答服务，无需下载模型或设置密钥。自定义编码器可通过 `build_index` 和 `load_index` 的 `embedder` 参数传入，两处须使用相同的编码器。编码器接收文本列表并返回二维向量数组。问答的 `llm(messages)` 应返回形如 `{"answer":"Method A","chunk_ids":["E3:…:00001"]}` 的 JSON 字符串。
+单元测试使用 NumPy、PyYAML 和 pypdfium2，在临时目录生成小型 PDF，并模拟编码器和问答服务，无需下载数据集、模型或设置密钥。自定义编码器可通过 `build_index` 和 `load_index` 的 `embedder` 参数传入，两处须使用相同的编码器。编码器接收文本列表并返回二维向量数组。问答的 `llm(messages)` 应返回形如 `{"answer":"Method A","chunk_ids":["E3:…:00001"]}` 的 JSON 字符串。
