@@ -9,9 +9,7 @@ from itertools import groupby
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from transformers import AutoTokenizer
-
-from .parsing import EXCLUDED_LABELS, document_key, load_parsed
+from .artifacts import document_key
 
 
 DEFAULT_MODEL = "BAAI/bge-small-en-v1.5"
@@ -123,6 +121,8 @@ def _hybrid_chunks(parsed, tokenizer, max_tokens, overlap, merge_peers):
     from docling_core.transforms.chunker.hybrid_chunker import HybridChunker
     from docling_core.transforms.chunker.tokenizer.huggingface import HuggingFaceTokenizer
     from docling_core.types.doc import DocItemLabel
+
+    from .parsing import EXCLUDED_LABELS
 
     # Docling 的计数不含特殊 Token，传入扣除后的正文及元数据预算。
     content_budget = max_tokens - tokenizer.num_special_tokens_to_add(pair=False)
@@ -366,6 +366,8 @@ def _structured_chunks(parsed, tokenizer, max_tokens, overlap):
 
 def build_chunks(parsed, experiment, config):
     """从解析结果生成统一格式的片段。"""
+    from transformers import AutoTokenizer
+
     if experiment not in {"E1", "E2", "E3"}:
         raise ValueError(f"未知实验编号 {experiment}")
     options = config.get("chunking", {})
@@ -384,6 +386,8 @@ def build_chunks(parsed, experiment, config):
 
 
 def main():
+    from .parsing import load_parsed
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("doc_id", help="解析时使用的文档 ID")
     parser.add_argument("--experiment", choices=("E1", "E2", "E3"), default="E1")

@@ -1,7 +1,6 @@
 """将 PDF 解析为原始 Docling 文档和按阅读顺序排列的结构块。"""
 
 import argparse
-import hashlib
 import json
 import logging
 import re
@@ -12,6 +11,11 @@ from docling.datamodel.base_models import ConversionStatus, InputFormat
 from docling.datamodel.pipeline_options import PdfPipelineOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling_core.types.doc import DocItemLabel, DoclingDocument, TableItem, TextItem
+
+if __package__:
+    from .artifacts import document_key
+else:
+    from artifacts import document_key  # 兼容直接运行 python src/parsing.py
 
 
 LOGGER = logging.getLogger(__name__)
@@ -183,10 +187,6 @@ def parse_pdf(pdf_path, doc_id, config):
     if missing_pages:
         LOGGER.warning("%s 有 %d 个结构块缺少来源页码", doc_id, missing_pages)
     return {"doc_id": doc_id, "docling_document": document, "blocks": blocks}
-
-
-def document_key(doc_id):
-    return hashlib.sha256(doc_id.encode("utf-8")).hexdigest()[:16]
 
 
 def _cache_paths(doc_id, output_dir):

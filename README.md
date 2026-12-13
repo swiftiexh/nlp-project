@@ -1,6 +1,6 @@
 # 复杂 PDF 的结构感知检索问答
 
-《自然语言处理》课程小组作业。本仓库当前实现成员 A 负责的部分：用 Docling 解析 PDF，再用三种方式生成带来源页码的片段，供后续检索和问答使用。
+《自然语言处理》课程小组作业。成员 A 用 Docling 解析 PDF，再用三种方式生成带来源页码的片段。成员 B 抽检结构块和片段后建立向量索引，后续用同一批问题比较三组实验的检索、问答和引用质量。
 
 - **E1 固定长度切分**：按阅读顺序拼接内容，再用滑窗切分，相邻片段重叠 32 个内容 Token。
 - **E2 Docling HybridChunker**：使用 Docling 自带的结构化切分，并保留它为检索文本提供的上下文。
@@ -36,8 +36,82 @@ done
 
 PDF 和生成缓存保存在本地。用 `example.pdf` 验证时，E1、E2、E3 分别生成了 36、56、54 个片段，最长均为 320 Token。
 
+## 抽检结构块和片段
+
+对每份 PDF 重复上面的解析和切分步骤。下面的文件名是文档 ID 示例，使用自定义 ID 时请相应替换。省略 `--doc-id` 会扫描全部文档，也可只传一个 ID。
+
+```bash
+.venv/bin/python -m src.inspect_chunks --doc-id example.pdf report.pdf paper.pdf \
+  --markdown artifacts/reports/inspection.md --json artifacts/reports/inspection.json
+```
+
+终端直接显示报告，两个保存选项均可省略。建索引前请打开至少 3 份原文逐项核对。
+
+1. 比较标题路径样本与原文的父子标题，检查正文、列表、图注数量及无页码块。
+2. 对照表头、数据行数、列数和跨页标记。行数不含表头。缺少行级来源时只能确认表格所在的页码集合。
+3. 用跨页块的首尾文字定位原文，再比较各组片段的页码覆盖、Token 长度和来源粒度。缺页和额外页都以结构块页码并集为基准。遇到差异时请回查原文，例如仅含标题的页可能没有进入正文片段。
+
+## 建索引和检索
+
+```bash
+.venv/bin/python -m src.indexing build
+.venv/bin/python -m src.indexing search "Which method scored highest?" \
+  --experiment E3 --doc-id example.pdf --top-k 5
+```
+
+默认构建 E1、E2、E3，也可用 `build --experiment E2` 单独重建。首次使用需下载 `BAAI/bge-small-en-v1.5` 权重。片段直接编码 `retrieval_text`，默认 BGE 查询加上 `Represent this sentence for searching relevant passages: ` 前缀。模型取 CLS 向量，查询和片段均做 L2 归一化，NumPy 按余弦相似度降序返回结果，同分按 `chunk_id` 排序。
+
+每组将向量、模型名和完整片段原子写入 `artifacts/indexes/{E1,E2,E3}/index.npz`。片段或模型变更后请重建对应索引。可用 `build --model` 指定其他模型名或本地目录。检索和问答默认返回最多 5 个片段的结果，省略 `--doc-id` 时检索该实验的全部文档。
+
+## 带来源的问答
+
+在运行环境中设置 `OPENAI_API_KEY` 和 `OPENAI_MODEL`。使用兼容服务时，将 `OPENAI_BASE_URL` 设为服务根地址（默认 `https://api.openai.com/v1`），程序会追加 `/chat/completions`。请勿将密钥写入仓库。问答会把问题、命中片段的检索文本和来源信息发给配置的服务。
+
+```bash
+.venv/bin/python -m src.qa "Which method scored highest?" \
+  --experiment E3 --doc-id example.pdf --top-k 5
+```
+
+结果为 JSON。`answer` 含文档 ID、来源页码和片段 ID，`answer_text` 仅含正文。`citations` 只保留模型选中的有效片段，按检索排名去重，并附相似度和标题路径。页码只取自原片段，缺失时标为“页码未知”。未检索到片段或无法核实任何引用时，程序返回证据不足和空引用列表。
+
+## 对比评测
+
+将人工核对过的问题写到 `data/eval.jsonl`，每行一个 JSON 对象。以下仅示范格式，实际问题、答案与页码需来自对应 PDF。
+
+```jsonl
+{"qid":"q01","question":"Which method scored highest?","doc_id":"example.pdf","gold_pages":[4],"gold_answer":"Method A","category":"table"}
+{"qid":"q02","question":"How many samples were excluded?","doc_id":"report.pdf","gold_pages":[6,7],"gold_answer":"12","category":"cross_page"}
+```
+
+`qid` 为唯一字符串，`question` 和 `doc_id` 必填，`gold_pages` 为非空的正整数列表，按 PDF 实际页序从 1 开始。`category` 可填 `table`、`cross_page`、`section` 等，省略时归入 `general`。仅 `--qa` 要求提供字符串 `gold_answer`。
+
+```bash
+# 仅检索，无需问答服务或密钥
+.venv/bin/python -m src.eval data/eval.jsonl --top-k 5 \
+  --json artifacts/reports/retrieval.json --markdown artifacts/reports/retrieval.md
+
+# 复用每题的检索结果生成答案，会调用问答服务
+.venv/bin/python -m src.eval data/eval.jsonl --top-k 5 --qa \
+  --json artifacts/reports/qa.json --markdown artifacts/reports/qa.md
+```
+
+三组实验均限定在题目指定的文档内检索，参考答案和参考页只用于评分。终端和 Markdown 按总体及类别列出各指标的逐题平均值，JSON 另存每题的排名结果、分数和可选问答输出。
+
+| 指标 | 单题计算方法 |
+|---|---|
+| Page Hit@K | 前 K 个片段的页码并集与参考页有交集记 1，否则记 0 |
+| Page Recall@K | 命中的不同参考页数除以不同参考页总数 |
+| MRR@K | 首个命中任一参考页的片段排名的倒数，前 K 个都未命中记 0 |
+| Token F1 | 按重复次数统计正文与参考答案的共同 Token 数，乘 2 后除以双方 Token 数之和 |
+| Exact Match（EM） | 归一化后的 Token 序列完全相同记 1 |
+| 引用页码命中率 | 实际引用的片段中有任一页命中参考页记 1 |
+
+后 3 项仅在 `--qa` 下计算。正文和参考答案先做 Unicode NFKC 归一化并忽略大小写，汉字按字、其他文字按词计分，保留数字的符号、小数和百分号。无有效引用的回答计 0 分。跨页片段会贡献其所有来源页，页码命中本身不能保证找到了正确的句子或表格行。
+
 ## 测试
 
 ```bash
-.venv/bin/python -m unittest discover -s tests -p test_chunking.py
+.venv/bin/python -m unittest discover -s tests -v
 ```
+
+单元测试仅需 NumPy 和标准库，使用临时目录和模拟编码器、问答服务，无需下载模型或设置密钥。自定义编码器可通过 `build_index` 和 `load_index` 的 `embedder` 参数传入，两处须使用相同的编码器。编码器接收文本列表并返回二维向量数组。问答的 `llm(messages)` 应返回形如 `{"answer":"Method A","chunk_ids":["E3:…:00001"]}` 的 JSON 字符串。

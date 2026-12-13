@@ -1,3 +1,5 @@
 docling==2.158.0
 docling-core==2.110.0
 transformers==5.27.1
+numpy>=1.26
+torch>=2.6
