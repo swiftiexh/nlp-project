@@ -1,14 +1,8 @@
 docling==2.158.0
 docling-core==2.110.0
 transformers==5.27.1
-<<<<<<< Updated upstream
 numpy>=1.26
 torch>=2.6
-pyyaml>=6.0
-pypdfium2>=4.30
-openai>=1.55.3
-=======
-
 PyYAML>=6,<7
+pypdfium2>=4.30
 openai>=1.68,<3
->>>>>>> Stashed changes

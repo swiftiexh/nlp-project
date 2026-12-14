@@ -4,11 +4,6 @@ artifacts/
 data/raw/
 .env
 /doc/*.pdf
-<<<<<<< Updated upstream
 results/*/*/traces/
 results/*/*/retrieval.jsonl
 results/mock/
-=======
-
-/results/
->>>>>>> Stashed changes

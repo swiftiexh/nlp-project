@@ -4,7 +4,6 @@ paths:
   processed_dir: data/processed
   artifacts_dir: artifacts
   results_dir: results
-<<<<<<< Updated upstream
 dataset:
   require_text_layer: true
   dev:
@@ -13,8 +12,6 @@ dataset:
   midterm:
     max_docs: 30
     max_questions: 100
-=======
->>>>>>> Stashed changes
 parser:
   do_ocr: false
   do_table_structure: true
@@ -32,17 +29,10 @@ retrieval:
   metric: cosine
   context_budget_bge: 2048
 llm:
-<<<<<<< Updated upstream
   model: deepseek-chat
   base_url: https://api.deepseek.com/v1
   temperature: 0
   enable_thinking: null
-=======
-  model: qwen-flash
-  base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
-  temperature: 0
-  enable_thinking: false
->>>>>>> Stashed changes
   max_tokens: 256
   timeout_seconds: 60
   retries: 2

@@ -1,4 +1,3 @@
-<<<<<<< Updated upstream
 """按 BGE 预算组织完整证据，并向 OpenAI 兼容接口请求英文短答案。"""
 
 import json
@@ -13,20 +12,10 @@ from .chunking import DEFAULT_MODEL, _token_count
 
 
 SYSTEM_PROMPT = """Answer the question using only the provided document evidence.
-=======
-import os
-import time
-from functools import lru_cache
-
-from .qa_eval import clean
-
-SYSTEM = """Answer the question using only the provided document evidence.
->>>>>>> Stashed changes
 Return only a concise answer, preserving numbers, units, and names.
 For multiple answers, return a JSON array.
 If the evidence is insufficient, return Not answerable.
 Do not add explanations or use external knowledge."""
-<<<<<<< Updated upstream
 USER_PROMPT = "Document evidence:\n{evidence}\n\nQuestion: {question}\nAnswer:"
 NO_ANSWER = "Not answerable"
 DEFAULT_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
@@ -209,81 +198,5 @@ def generate_answer(question, context, config, *, client=None) -> dict:
             time.sleep(delay)
             result["retry_count"] += 1
             result["retry_wait_ms"] += delay * 1000
-=======
-
-
-@lru_cache
-def tokenizer(model, revision=None):
-    from transformers import AutoTokenizer
-    return AutoTokenizer.from_pretrained(model, revision=revision)
-
-
-def build_context(hits, config):
-    opts = config["retrieval"]
-    model = config["embedding"]
-    tok = config.get("_tokenizer") or tokenizer(model["model"], model.get("revision"))
-    used, text, count = [], "", 0
-    for hit in hits[:opts["top_k"]]:
-        c = hit["chunk"]
-        pages = ", ".join(map(str, c["pages"])) or "unknown"
-        block = f"[C{len(used)+1} | PDF pages: {pages}]\n{c['retrieval_text']}"
-        candidate = text + ("\n\n" if text else "") + block
-        n = len(tok.encode(candidate, add_special_tokens=True))
-        if n <= opts["context_budget_bge"]:
-            text, count = candidate, n
-            used.append(c)
-    return dict(text=text, used_chunks=used, context_tokens_bge=count,
-                used_chunk_ids=[c["chunk_id"] for c in used],
-                used_pages=sorted({p for c in used for p in c["pages"]}))
-
-
-def client(opts):
-    from openai import OpenAI
-    return OpenAI(api_key=os.environ["DASHSCOPE_API_KEY"], base_url=opts["base_url"],
-                  timeout=opts["timeout_seconds"], max_retries=0)
-
-
-def generate_answer(question, context, config):
-    opts = config["llm"]
-    text = context["text"]
-    messages = [{"role": "system", "content": SYSTEM},
-                {"role": "user", "content": f"Document evidence:\n{text}\n\nQuestion: {question}\nAnswer:"}]
-    result = dict(messages=messages if text else [], model=None, retry_count=0,
-                  retry_wait_ms=0, requested_model=opts["model"], raw_answer=None,
-                  prompt_tokens=None, completion_tokens=None, generation_ms=None,
-                  prediction="Not answerable", status="no_evidence", error=None)
-    if not text:
-        return result
-    api = config.get("_client") or client(opts)
-    start = time.perf_counter()
-    result.update(status="generation_error", prediction=None)
-    for attempt in range(min(2, opts["retries"]) + 1):
-        result["retry_count"] = attempt
-        try:
-            response = api.chat.completions.create(
-                model=opts["model"], messages=messages, temperature=opts["temperature"],
-                max_tokens=opts["max_tokens"], extra_body={"enable_thinking": opts["enable_thinking"]})
-        except Exception as exc:
-            code = getattr(exc, "status_code", None)
-            transient = code in (408, 429) or (code and code >= 500) or isinstance(
-                exc, (TimeoutError, ConnectionError)) or type(exc).__name__ in (
-                    "APITimeoutError", "APIConnectionError")
-            if transient and attempt < min(2, opts["retries"]):
-                time.sleep(2**attempt)
-                result["retry_wait_ms"] += 1000 * 2**attempt
-                continue
-            result["error"] = f"{type(exc).__name__} HTTP {code}"
-            break
-        usage = getattr(response, "usage", None)
-        result.update(model=response.model, prompt_tokens=getattr(usage, "prompt_tokens", None),
-                      completion_tokens=getattr(usage, "completion_tokens", None))
-        raw = response.choices[0].message.content if response.choices else None
-        result["raw_answer"] = raw
-        if isinstance(raw, str) and clean(raw):
-            result.update(status="ok", prediction=clean(raw))
-        else:
-            result.update(status="parse_error", error="Empty answer")
-        break
->>>>>>> Stashed changes
     result["generation_ms"] = (time.perf_counter() - start) * 1000
     return result
